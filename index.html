@@ -23,8 +23,8 @@
     --hold:#E8A317;
   }
   body.light{--bg:#F2F2F2;--panel:#FFFFFF;--panel-2:#ECECEC;--line:#CFCFCF;--text:#1C1C1C;--muted:#666666;}
-  body.light .st-Bidding,body.light .sub-InPrep,body.light .pay-Partial{color:#3A5F85;border-color:#3A5F85;}
-  body.light .st-Lost,body.light .est-Declined{color:#888;border-color:#999;}
+  body.light .st-Bidding,body.light .sub-InPrep,body.light .pay-Partial,body.light .opp-Pursuing{color:#3A5F85;border-color:#3A5F85;}
+  body.light .st-Lost,body.light .est-Declined,body.light .opp-Lost,body.light .opp-Passed{color:#888;border-color:#999;}
   *{box-sizing:border-box;}
   html,body{margin:0;padding:0;font-family:Arial,Helvetica,sans-serif;background:var(--bg);color:var(--text);max-width:100%;overflow-x:hidden;}
   header{background:var(--panel);border-bottom:3px solid var(--brand);padding:12px 22px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;}
@@ -92,6 +92,12 @@
   .est-Approved{color:var(--ok);border-color:var(--ok);}
   .est-Declined{color:#777;border-color:#555;text-decoration:line-through;}
   .est-Revised{color:var(--hold);border-color:var(--hold);}
+  .opp-Watching{color:var(--muted);border-color:var(--muted);}
+  .opp-Pursuing{color:#9AB7D8;border-color:#9AB7D8;}
+  .opp-Submitted{color:var(--brand-light);border-color:var(--brand-light);}
+  .opp-Awarded{color:var(--ok);border-color:var(--ok);background:rgba(63,163,77,0.12);}
+  .opp-Lost{color:#777;border-color:#555;text-decoration:line-through;}
+  .opp-Passed{color:var(--muted);border-color:var(--muted);text-decoration:line-through;}
   .money-out{color:var(--hold);font-weight:bold;}
   .money-ok{color:var(--ok);font-weight:bold;}
   .tabs-mini{display:flex;gap:0;border-bottom:1px solid var(--line);margin-bottom:12px;flex-wrap:wrap;}
@@ -139,7 +145,7 @@
   .modal-header h3{margin:0;font-size:15px;}
   .modal-close{background:transparent;color:#fff;border:none;font-size:22px;cursor:pointer;line-height:1;}
   .modal-body{padding:18px;overflow-x:auto;-webkit-overflow-scrolling:touch;}
-  .modal-footer{padding:12px 18px;background:var(--panel-2);display:flex;justify-content:flex-end;gap:8px;}
+  .modal-footer{padding:12px 18px;background:var(--panel-2);display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;}
   #authOverlay{position:fixed;inset:0;background:var(--bg);z-index:2000;display:none;align-items:center;justify-content:center;}
   #authOverlay .box{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--brand);padding:28px;border-radius:6px;width:340px;}
   #authErr{color:var(--alert);font-size:12px;margin-top:8px;min-height:16px;}
@@ -198,6 +204,7 @@
 </header>
 <nav class="tabs">
   <button data-view="dashboard" class="active" onclick="showView('dashboard',this)">Dashboard</button>
+  <button data-view="opportunities" onclick="showView('opportunities',this)">Opportunities</button>
   <button data-view="projects" onclick="showView('projects',this)">Projects</button>
   <button data-view="contractors" onclick="showView('contractors',this)">Contractors</button>
   <button data-view="clients" onclick="showView('clients',this)">Clients</button>
@@ -207,7 +214,7 @@
   <button data-view="rates" onclick="showView('rates',this)">Rate Card</button>
   <button data-view="oneoffs" onclick="showView('oneoffs',this)">One-Offs</button>
   <button data-view="settings" onclick="showView('settings',this)">Settings</button>
-  <span class="gsearch"><input type="search" id="globalSearch" placeholder="Search projects, contractors, clients..." onkeydown="if(event.key==='Enter')globalSearch(this.value)"><button class="btn btn-small" onclick="globalSearch(document.getElementById('globalSearch').value)">Go</button></span>
+  <span class="gsearch"><input type="search" id="globalSearch" placeholder="Search opportunities, projects, contractors, clients..." onkeydown="if(event.key==='Enter')globalSearch(this.value)"><button class="btn btn-small" onclick="globalSearch(document.getElementById('globalSearch').value)">Go</button></span>
 </nav>
 <main id="main"></main>
 <div id="modal" class="modal-backdrop"><div class="modal"><div class="modal-header"><h3 id="modalTitle"></h3><button class="modal-close" onclick="closeModal()">&times;</button></div><div class="modal-body" id="modalBody"></div><div class="modal-footer" id="modalFooter"></div></div></div>
@@ -240,7 +247,7 @@ const COMPANY={name:'Visionary Advancement',tagline:'Bringing Your Imagination t
 /* theme */
 function toggleTheme(){document.body.classList.toggle('light');try{localStorage.setItem('va.crm.theme',document.body.classList.contains('light')?'light':'dark');}catch(e){}}
 try{if(localStorage.getItem('va.crm.theme')==='light')document.body.classList.add('light');}catch(e){}
-const COLLS=['projects','submittals','rfis','estimates','rates','oneoffs','contractors','clients'];
+const COLLS=['projects','submittals','rfis','estimates','rates','oneoffs','contractors','clients','opportunities'];
 const PROJECT_STATUSES=['Bidding','Awarded','In Progress','Closeout','Complete','On Hold','Lost'];
 const TERMINAL_PROJECT=['Complete','Lost'];
 const SUB_STAGES=['Product Data','Shop Drawings','Closeouts'];
@@ -248,6 +255,8 @@ const SUB_STATUSES=['Not Started','In Prep','Submitted','Revise & Resubmit','App
 const SUB_TERMINAL=['Approved','Approved as Noted'];
 const RFI_STATUSES=['Open','Answered','Void'];
 const EST_STATUSES=['Draft','Sent','Approved','Declined','Revised'];
+const OPP_STATUSES=['Watching','Pursuing','Submitted','Awarded','Lost','Passed'];
+const OPP_TERMINAL=['Awarded','Lost','Passed'];
 /* Sections with after:true show AFTER the One-Off Library tab in the estimate builder */
 const RATE_SECTIONS=[{key:'architectural',label:'Architectural'},{key:'fire_alarm',label:'Fire Alarm'},{key:'other_systems',label:'Other Systems (Low-Voltage)'},{key:'waterproofing',label:'Waterproofing / Details'},{key:'cup',label:'CUP (Conditional Use Permit)',after:true},{key:'web_dev',label:'Website Development',after:true}];
 const DEFAULT_RATES=[
@@ -308,7 +317,7 @@ const DEFAULT_ONEOFFS=[
  {id:'oo_05',desc:'Expedited drawing fee',amount:400}
 ];
 
-let STATE={projects:[],submittals:[],rfis:[],estimates:[],rates:[],oneoffs:[],contractors:[],clients:[]};
+let STATE={projects:[],submittals:[],rfis:[],estimates:[],rates:[],oneoffs:[],contractors:[],clients:[],opportunities:[]};
 let FB=null; let CURRENT_VIEW='dashboard'; let SHOW_ARCHIVED=false; let CURRENT_ESTIMATE_ID=null;
 
 function uid(){return Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);}
@@ -356,6 +365,7 @@ function balanceOf(e){return estTotal(e)-paidAmount(e);}
 function payStatus(e){const t=estTotal(e),p=paidAmount(e);if(p<=0)return 'Unpaid';return p+0.005>=t?'Paid':'Partial';}
 function payBadge(e){const s=payStatus(e);return `<span class="badge pay-${s}">${s}</span>`;}
 function estBadge(s){return `<span class="badge est-${slug(s)}">${escapeHtml(s||'Draft')}</span>`;}
+function oppBadge(s){return `<span class="badge opp-${slug(s)}">${escapeHtml(s||'Watching')}</span>`;}
 function projectFinancials(projectId){const ests=active('estimates').filter(e=>e.projectId===projectId&&e.status!=='Declined');const total=ests.reduce((a,e)=>a+estTotal(e),0);const paid=ests.reduce((a,e)=>a+paidAmount(e),0);return {count:ests.length,total,paid,balance:total-paid};}
 function nextEstNumber(){const ymd=todayISO().replace(/-/g,'');const n=STATE.estimates.filter(e=>(e.number||'').startsWith(ymd)).length;return `${ymd}-${n+1}`;}
 
@@ -398,6 +408,10 @@ function doPasswordReset(){
 /* ---------------- overdue flag engine (§5) ---------------- */
 function computeFlags(){
   const t=todayISO();const flags=[];
+  active('opportunities').forEach(o=>{
+    if(o.bidDue&&o.bidDue<t&&['Watching','Pursuing'].includes(o.status||'Watching'))
+      flags.push({kind:'Opportunity',due:o.bidDue,label:`Bid due date passed — still ${o.status||'Watching'}, nothing submitted`,ctx:o.name,open:`editOpportunity('${o.id}')`});
+  });
   active('submittals').forEach(s=>{
     if(s.dueDate&&s.dueDate<t&&!SUB_TERMINAL.includes(s.status))
       flags.push({kind:'Submittal',due:s.dueDate,label:`${s.stage} — ${s.specSection||'(no section)'} ${s.status==='Revise & Resubmit'?'(R&R)':'not approved'}`,ctx:projName(s.projectId),open:`editSubmittal('${s.id}')`});
@@ -456,9 +470,13 @@ VIEWS.dashboard=()=>{
   const open=projs.filter(p=>!TERMINAL_PROJECT.includes(p.status));
   const openSubs=active('submittals').filter(s=>!SUB_TERMINAL.includes(s.status??'Not Started'));
   const openRfis=active('rfis').filter(r=>r.status==='Open');
+  const openOpps=active('opportunities').filter(o=>!OPP_TERMINAL.includes(o.status||'Watching'));
+  const pipelineValue=openOpps.reduce((a,o)=>a+(Number(o.estValue)||0),0);
   return `
   <div class="card"><h2>Dashboard</h2>
     <div class="summary-grid">
+      <div class="summary-tile"><div class="label">Open Opportunities</div><div class="value">${openOpps.length}</div></div>
+      <div class="summary-tile"><div class="label">Pipeline Value</div><div class="value">${fmtMoney(pipelineValue)}</div></div>
       <div class="summary-tile"><div class="label">Open Projects</div><div class="value">${open.length}</div></div>
       <div class="summary-tile"><div class="label">Open Submittals</div><div class="value">${openSubs.length}</div></div>
       <div class="summary-tile"><div class="label">Open RFIs</div><div class="value">${openRfis.length}</div></div>
@@ -471,10 +489,76 @@ VIEWS.dashboard=()=>{
   <div class="card collapsible"><h2 onclick="toggleCard(this)">What's Next <span class="count">${flags.length} flagged</span></h2><div class="card-body">
     ${flags.length===0?'<div class="empty-state">Nothing overdue. All dated milestones are on track or closed.</div>':flags.map(f=>`<a class="overdue-flag" onclick="${f.open}"><span>&#9888; ${escapeHtml(f.kind)} overdue since ${fmtDate(f.due)} — ${escapeHtml(f.label)}</span><span class="ctx">${escapeHtml(f.ctx)}</span></a>`).join('')}
   </div></div>
+  <div class="card collapsible"><h2 onclick="toggleCard(this)">Opportunity Pipeline</h2><div class="card-body">
+    <div class="board">${OPP_STATUSES.map(s=>{const list=active('opportunities').filter(o=>(o.status||'Watching')===s);return `<div class="board-col"><h4>${s} (${list.length})</h4>${list.map(o=>`<div class="board-card" onclick="editOpportunity('${o.id}')"><div class="name">${escapeHtml(o.name)}</div><div class="meta">${escapeHtml(o.owner||'')}${o.estValue?' &bull; '+fmtMoney(o.estValue):''}${o.bidDue?' &bull; due '+fmtDate(o.bidDue):''}</div></div>`).join('')||'<div class="help-text" style="font-style:italic;">empty</div>'}</div>`;}).join('')}</div>
+  </div></div>
   <div class="card collapsible"><h2 onclick="toggleCard(this)">Project Board</h2><div class="card-body">
     <div class="board">${PROJECT_STATUSES.map(s=>{const list=projs.filter(p=>p.status===s);return `<div class="board-col"><h4>${s} (${list.length})</h4>${list.map(p=>`<div class="board-card" onclick="editProject('${p.id}')"><div class="name">${escapeHtml(p.name)}</div><div class="meta">${escapeHtml(projParty(p))}${p.city?' &bull; '+escapeHtml(p.city):''}</div></div>`).join('')||'<div class="help-text" style="font-style:italic;">empty</div>'}</div>`;}).join('')}</div>
   </div></div>`;
 };
+
+/* ---------------- opportunities ---------------- */
+VIEWS.opportunities=()=>{
+  const q=(window._oq||'').toLowerCase(),sf=window._of||'';
+  const list=STATE.opportunities.filter(o=>(SHOW_ARCHIVED||!o.archived)&&(!sf||(o.status||'Watching')===sf)&&(!q||(o.name+(o.owner||'')+(o.source||'')+(o.specSections||[]).join(' ')).toLowerCase().includes(q)));
+  return `<div class="card"><h2>Opportunities <span class="count">${active('opportunities').filter(o=>!OPP_TERMINAL.includes(o.status||'Watching')).length} open</span></h2>
+  <p class="help-text">Work you might go after. Track it from first sighting to award — win one and convert it straight into a Project.</p>
+  <div class="toolbar"><button class="btn" onclick="editOpportunity(null)">+ New Opportunity</button>
+  <input type="search" placeholder="Search opportunities..." value="${escapeAttr(window._oq||'')}" oninput="window._oq=this.value;render()">
+  <select onchange="window._of=this.value;render()"><option value="">All statuses</option>${OPP_STATUSES.map(s=>`<option ${window._of===s?'selected':''}>${s}</option>`).join('')}</select>
+  <label style="font-size:12px;color:var(--muted);"><input type="checkbox" ${SHOW_ARCHIVED?'checked':''} onchange="SHOW_ARCHIVED=this.checked;render()"> show archived</label></div>
+  ${list.length===0?'<div class="empty-state">No opportunities match. Click "+ New Opportunity" when you spot something worth going after.</div>':`<table><thead><tr><th>Opportunity</th><th>Owner / Agency / GC</th><th>Systems</th><th>Bid Due</th><th class="num">Est Value</th><th>Status</th><th>Project</th><th></th></tr></thead><tbody>
+  ${list.map(o=>{const od=o.bidDue&&o.bidDue<todayISO()&&['Watching','Pursuing'].includes(o.status||'Watching');
+  return `<tr style="${o.archived?'opacity:0.5;':''}"><td><strong>${escapeHtml(o.name)}</strong>${o.source?`<div class="help-text">via ${escapeHtml(o.source)}</div>`:''}${o.link?`<div class="help-text"><a href="${escapeAttr(/^https?:\/\//i.test(o.link)?o.link:'https://'+o.link)}" target="_blank" rel="noopener" style="color:var(--brand-light);">listing link</a></div>`:''}</td>
+  <td>${escapeHtml(o.owner||'')}</td><td>${tagsHtml(o.specSections)}</td>
+  <td style="${od?'color:var(--alert);font-weight:bold;':''}">${fmtDate(o.bidDue)}${od?' &#9888;':''}</td>
+  <td class="num">${o.estValue?fmtMoney(o.estValue):''}</td><td>${oppBadge(o.status)}</td>
+  <td>${o.projectId&&byId('projects',o.projectId)?`<button class="btn btn-small btn-secondary" onclick="editProject('${o.projectId}')">${escapeHtml(projName(o.projectId))}</button>`:'<span class="help-text">—</span>'}</td>
+  <td><button class="btn btn-small" onclick="editOpportunity('${o.id}')">Open</button></td></tr>`;}).join('')}</tbody></table>`}</div>`;
+};
+function editOpportunity(id){
+  const isNew=!id;
+  const o=isNew?{id:uid(),name:'',owner:'',source:'',link:'',bidDue:'',estValue:'',status:'Watching',specSections:[],projectId:null,notes:[],archived:false}:byId('opportunities',id);
+  if(!o)return;
+  openModal(isNew?'New Opportunity':'Opportunity — '+o.name,`
+    <div class="form-row"><div class="form-group" style="flex:2;"><label>Opportunity Name *</label><input id="of_name" value="${escapeAttr(o.name)}" placeholder="e.g. Riverside USD — Gym Fire Alarm Retrofit"></div>
+    <div class="form-group"><label>Status</label><select id="of_status">${OPP_STATUSES.map(s=>`<option ${s===(o.status||'Watching')?'selected':''}>${s}</option>`).join('')}</select></div></div>
+    <div class="form-row"><div class="form-group"><label>Owner / Agency / GC</label><input id="of_owner" value="${escapeAttr(o.owner||'')}"></div>
+    <div class="form-group"><label>Where You Saw It</label><input id="of_source" value="${escapeAttr(o.source||'')}" placeholder="plan room, bid board, referral..."></div>
+    <div class="form-group"><label>Link</label><input id="of_link" value="${escapeAttr(o.link||'')}" placeholder="listing / plan room URL"></div></div>
+    <div class="form-row"><div class="form-group"><label>Bid / Response Due</label><input type="date" id="of_bidDue" value="${o.bidDue||''}"><div class="help-text">If this passes while still Watching or Pursuing, it flags in What's Next.</div></div>
+    <div class="form-group"><label>Estimated Value ($)</label><input type="number" step="0.01" min="0" id="of_estValue" value="${escapeAttr(o.estValue||'')}"></div></div>
+    <div class="form-row"><div class="form-group"><label>Spec Sections / Systems</label><textarea id="of_specs" placeholder="fire alarm, CCTV, CUP, website...">${escapeHtml((o.specSections||[]).join(', '))}</textarea><div class="help-text">Carried onto the Project when you convert.</div><div style="margin-top:6px;">${tagsHtml(o.specSections)}</div></div></div>
+    ${o.projectId&&byId('projects',o.projectId)?`<div class="help-text" style="margin-bottom:10px;">Converted to project: <button class="btn btn-small btn-secondary" onclick="editProject('${o.projectId}')">${escapeHtml(projName(o.projectId))}</button></div>`:''}
+    ${isNew?'':notesBlock('opportunities',o.id)}`,
+    `${isNew?'':`<button class="btn btn-secondary" onclick="archiveDoc('opportunities','${o.id}',${!o.archived})">${o.archived?'Unarchive':'Archive'}</button>`}
+    ${!isNew&&!o.projectId?`<button class="btn" style="background:var(--ok);" onclick="convertOpportunity('${o.id}')">&#9733; Awarded &rarr; Convert to Project</button>`:''}
+    <button class="btn btn-secondary" onclick="closeModal()">Close</button>
+    <button class="btn" onclick="saveOpportunity('${o.id}',${isNew})">Save</button>`);
+}
+function saveOpportunity(id,isNew){
+  const name=document.getElementById('of_name').value.trim();
+  if(!name){alert('Opportunity name is required.');return;}
+  const patch={name,owner:document.getElementById('of_owner').value.trim(),source:document.getElementById('of_source').value.trim(),link:document.getElementById('of_link').value.trim(),bidDue:document.getElementById('of_bidDue').value,estValue:parseFloat(document.getElementById('of_estValue').value)||0,status:document.getElementById('of_status').value,specSections:parseTags(document.getElementById('of_specs').value)};
+  if(isNew)createDoc('opportunities',{id,projectId:null,notes:[],archived:false,...patch});else patchDoc('opportunities',id,patch);
+  closeModal();render();
+}
+function convertOpportunity(id){
+  const o=byId('opportunities',id);if(!o)return;
+  if(o.projectId){alert('Already converted — see linked project.');return;}
+  /* capture any unsaved form edits first so nothing typed is lost */
+  const nameEl=document.getElementById('of_name');
+  if(nameEl)saveOpportunity(id,false);
+  const opp=byId('opportunities',id);
+  if(!confirm(`Mark "${opp.name}" as AWARDED and create a project from it?\n\nThe opportunity stays on record for your win history; tracking continues on the new project.`))return;
+  const pid=uid();
+  createDoc('projects',{id:pid,name:opp.name,number:'',contractorId:null,clientId:null,client:opp.owner||'',address:'',city:'',status:'Awarded',specSections:(opp.specSections||[]).slice(),ntpDate:'',startDate:'',completionDate:'',notes:[],archived:false});
+  appendNote('projects',pid,`Created from opportunity "${opp.name}"${opp.source?' (seen via '+opp.source+')':''}${opp.estValue?' — est. value '+fmtMoney(opp.estValue):''}.`);
+  patchDoc('opportunities',id,{status:'Awarded',projectId:pid});
+  appendNote('opportunities',id,'AWARDED — converted to project.');
+  closeModal();
+  editProject(pid);
+}
 
 /* ---------------- projects ---------------- */
 VIEWS.projects=()=>`<div class="card"><h2>Projects <span class="count">${active('projects').length} active</span></h2>
@@ -670,12 +754,14 @@ function globalSearch(qRaw){
   const q=String(qRaw||'').trim().toLowerCase();
   if(!q){alert('Type something to search.');return;}
   const hit=s=>String(s||'').toLowerCase().includes(q);
+  const op=active('opportunities').filter(o=>hit(o.name)||hit(o.owner)||hit(o.source)||hit((o.specSections||[]).join(' ')));
   const pr=active('projects').filter(p=>hit(p.name)||hit(p.number)||hit(p.address)||hit(p.city)||hit((p.specSections||[]).join(' '))||hit(p.client)||hit(contractorName(p.contractorId))||hit(clientName(p.clientId)));
   const co=active('contractors').filter(x=>hit(x.name)||hit(x.contact)||hit(x.email)||hit(x.phone)||hit(x.address)||hit(x.city)||hit(x.website));
   const cl=active('clients').filter(x=>hit(x.name)||hit(x.contact)||hit(x.email)||hit(x.phone)||hit(x.address)||hit(x.city));
-  const total=pr.length+co.length+cl.length;
+  const total=op.length+pr.length+co.length+cl.length;
   openModal(`Search — "${escapeHtml(qRaw.trim())}" (${total} result${total===1?'':'s'})`,
-    total===0?'<div class="empty-state">No matches across projects, contractors, or clients.</div>':`
+    total===0?'<div class="empty-state">No matches across opportunities, projects, contractors, or clients.</div>':`
+    ${op.map(o=>`<a class="gres" onclick="closeModal();editOpportunity('${o.id}')"><span class="kind">Opportunity</span><strong>${escapeHtml(o.name)}</strong> ${oppBadge(o.status)} <span class="help-text">${escapeHtml(o.owner||'')}</span></a>`).join('')}
     ${pr.map(p=>`<a class="gres" onclick="closeModal();editProject('${p.id}')"><span class="kind">Project</span><strong>${escapeHtml(p.name)}</strong> ${statusBadge(p.status)} <span class="help-text">${escapeHtml(projParty(p))}</span></a>`).join('')}
     ${co.map(x=>`<a class="gres" onclick="closeModal();editParty('contractors','${x.id}')"><span class="kind">Contractor</span><strong>${escapeHtml(x.name)}</strong> <span class="help-text">${escapeHtml(x.contact||'')} ${escapeHtml(x.phone||'')}</span></a>`).join('')}
     ${cl.map(x=>`<a class="gres" onclick="closeModal();editParty('clients','${x.id}')"><span class="kind">Client</span><strong>${escapeHtml(x.name)}</strong> <span class="help-text">${escapeHtml(x.contact||'')} ${escapeHtml(x.phone||'')}</span></a>`).join('')}`,
