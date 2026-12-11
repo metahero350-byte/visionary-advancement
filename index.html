@@ -974,7 +974,7 @@ function invoiceTable(list,showProject){
   ${list.map(i=>{const od=invOverdue(i);const onReceipt=!i.dueDate||i.dueDate<=i.date;return `<tr style="${i.status==='Void'?'opacity:0.5;':''}"><td><strong>${escapeHtml(i.number)}</strong></td><td>${fmtDate(i.date)}</td>
   <td style="${od?'color:var(--alert);font-weight:bold;':''}">${onReceipt?'On receipt':fmtDate(i.dueDate)}${od?' &#9888;':''}</td>
   ${showProject?`<td>${escapeHtml(projName(i.projectId))}</td>`:''}<td>${escapeHtml(i.label||'')}</td><td class="num">${fmtMoney(i.amount)}</td><td>${invBadge(i.status)}</td>
-  <td style="white-space:nowrap;"><button class="btn btn-small" onclick="downloadInvoicePdf('${i.id}')">PDF</button> <button class="btn btn-small btn-secondary" onclick="viewInvoice('${i.id}')">Open</button></td></tr>`;}).join('')}</tbody></table>`;
+  <td style="white-space:nowrap;"><button class="btn btn-small" onclick="previewInvoice('${i.id}')">Preview</button> <button class="btn btn-small btn-secondary" onclick="viewInvoice('${i.id}')">Open</button></td></tr>`;}).join('')}</tbody></table>`;
 }
 VIEWS.invoices=()=>{
   const sf=window._ivf||'';
@@ -1065,7 +1065,8 @@ function viewInvoice(id){
       <button class="btn" style="background:var(--ok);" onclick="markInvoicePaid('${i.id}')">Confirm Payment of ${fmtMoney(i.amount)}</button>
       <div class="help-text">Records the payment on estimate #${escapeHtml(e?.number||'')} and marks this invoice Paid.</div></div>`:''}
     <p class="help-text">Amount and scope are locked once issued. To change them, void this invoice and create a new one.</p>`,
-    `<button class="btn" onclick="downloadInvoicePdf('${i.id}')">&#8681; Download PDF</button>
+    `<button class="btn" onclick="previewInvoice('${i.id}')">&#128065; Preview</button>
+    <button class="btn" onclick="downloadInvoicePdf('${i.id}')">&#8681; Download PDF</button>
     ${canShare?`<button class="btn" onclick="shareInvoicePdf('${i.id}')">Share PDF</button>`:''}
     <button class="btn btn-secondary" onclick="printInvoice('${i.id}')">Print</button>
     ${i.status==='Draft'?`<button class="btn btn-secondary" onclick="setInvoiceStatus('${i.id}','Sent')">Mark Sent</button>`:''}
@@ -1155,6 +1156,30 @@ function invoiceDocHtml(i){
   <div style="text-align:center;margin-top:3px;font-size:10px;color:#444;">${escapeHtml(COMPANY.name)} &middot; ${escapeHtml(COMPANY.address)} &middot; ${escapeHtml(COMPANY.phone)} &middot; ${escapeHtml(COMPANY.email)}</div>
   </div>`;
 }
+/* On-screen preview: the exact document the PDF is built from, scaled to fit the screen. */
+function previewInvoice(id){
+  captureInvoiceEdits(id);
+  const i=byId('invoices',id);if(!i)return;
+  const canShare=!!(navigator.share&&navigator.canShare&&window.File)&&window.matchMedia&&matchMedia('(pointer:coarse)').matches;
+  openModal(`Preview — Invoice #${i.number}`,`
+    <div id="pvWrap" style="background:#6B6B6B;padding:10px;border-radius:4px;overflow:hidden;">
+      <div id="pvSheet" style="width:816px;background:#fff;color:#000;padding:43px 48px;box-shadow:0 2px 10px rgba(0,0,0,.45);transform-origin:top left;">${invoiceDocHtml(i)}</div>
+    </div>
+    <p class="help-text">This is exactly what the PDF and printout will contain. Pinch to zoom on a phone.</p>`,
+    `<button class="btn" onclick="downloadInvoicePdf('${i.id}')">&#8681; Download PDF</button>
+    ${canShare?`<button class="btn" onclick="shareInvoicePdf('${i.id}')">Share PDF</button>`:''}
+    <button class="btn btn-secondary" onclick="printInvoice('${i.id}')">Print</button>
+    <button class="btn btn-secondary" onclick="viewInvoice('${i.id}')">&larr; Back to Invoice</button>`);
+  requestAnimationFrame(fitPreview);
+  const img=document.querySelector('#pvSheet img');if(img&&!img.complete)img.addEventListener('load',fitPreview,{once:true});
+}
+function fitPreview(){
+  const w=document.getElementById('pvWrap'),s=document.getElementById('pvSheet');if(!w||!s)return;
+  const k=Math.min(1,(w.clientWidth-20)/816);
+  s.style.transform=`scale(${k})`;
+  w.style.height=(s.offsetHeight*k+20)+'px';
+}
+window.addEventListener('resize',fitPreview);
 function printInvoice(id){
   captureInvoiceEdits(id);
   const i=byId('invoices',id);if(!i)return;
@@ -1172,7 +1197,7 @@ async function buildInvoiceEl(i){
   el.innerHTML=invoiceDocHtml(i);
   return el;
 }
-function pdfOptions(i){return {margin:[0.45,0.5,0.45,0.5],filename:invoiceFileName(i),image:{type:'jpeg',quality:0.98},html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff'},jsPDF:{unit:'in',format:'letter',orientation:'portrait'},pagebreak:{mode:['css','legacy']}};}
+function pdfOptions(i){return {margin:[0.45,0.5,0.45,0.5],filename:invoiceFileName(i),image:{type:'jpeg',quality:0.98},html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff',scrollX:0,scrollY:0,windowWidth:816},jsPDF:{unit:'in',format:'letter',orientation:'portrait'},pagebreak:{mode:['css','legacy']}};}
 let PDF_BUSY=false;
 async function withPdf(id,fn){
   if(PDF_BUSY)return;
