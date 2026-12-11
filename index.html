@@ -24,7 +24,7 @@
   }
   body.light{--bg:#F2F2F2;--panel:#FFFFFF;--panel-2:#ECECEC;--line:#CFCFCF;--text:#1C1C1C;--muted:#666666;}
   body.light .st-Bidding,body.light .sub-InPrep,body.light .pay-Partial,body.light .opp-Pursuing{color:#3A5F85;border-color:#3A5F85;}
-  body.light .st-Lost,body.light .est-Declined,body.light .opp-Lost,body.light .opp-Passed{color:#888;border-color:#999;}
+  body.light .st-Lost,body.light .est-Declined,body.light .opp-Lost,body.light .opp-Passed,body.light .inv-Void{color:#888;border-color:#999;}
   *{box-sizing:border-box;}
   html,body{margin:0;padding:0;font-family:Arial,Helvetica,sans-serif;background:var(--bg);color:var(--text);max-width:100%;overflow-x:hidden;}
   header{background:var(--panel);border-bottom:3px solid var(--brand);padding:12px 22px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;}
@@ -92,6 +92,12 @@
   .est-Approved{color:var(--ok);border-color:var(--ok);}
   .est-Declined{color:#777;border-color:#555;text-decoration:line-through;}
   .est-Revised{color:var(--hold);border-color:var(--hold);}
+  .inv-Draft{color:var(--muted);border-color:var(--muted);}
+  .inv-Sent{color:var(--brand-light);border-color:var(--brand-light);}
+  .inv-Paid{color:var(--ok);border-color:var(--ok);background:rgba(63,163,77,0.12);}
+  .inv-Void{color:#777;border-color:#555;text-decoration:line-through;}
+  .inv-box{background:var(--panel-2);border:1px solid var(--line);border-radius:6px;padding:12px;margin-bottom:12px;font-size:13px;}
+  .inv-box .row{display:flex;justify-content:space-between;gap:10px;padding:3px 0;}
   .opp-Watching{color:var(--muted);border-color:var(--muted);}
   .opp-Pursuing{color:#9AB7D8;border-color:#9AB7D8;}
   .opp-Submitted{color:var(--brand-light);border-color:var(--brand-light);}
@@ -170,6 +176,8 @@
     header,nav.tabs,.toolbar,button,.no-print{display:none !important;}
     body.est-print main>.card{display:none !important;}
     body.est-print #estimatePrint{display:block !important;background:#fff;color:#000;border:none;padding:0;overflow:visible;}
+    body.inv-print main,body.inv-print .modal-backdrop,body.inv-print #authOverlay{display:none !important;}
+    body.inv-print #invoicePrint{display:block !important;background:#fff;color:#000;}
     main{padding:0;max-width:none;}
     .card{border:none;background:#fff;color:#000;page-break-inside:avoid;}
     .card h2{color:#1F4E78;border-bottom-color:#1F4E78;}
@@ -211,13 +219,15 @@
   <button data-view="submittals" onclick="showView('submittals',this)">Submittals</button>
   <button data-view="rfis" onclick="showView('rfis',this)">RFIs</button>
   <button data-view="estimates" onclick="showView('estimates',this)">Estimates</button>
+  <button data-view="invoices" onclick="showView('invoices',this)">Invoices</button>
   <button data-view="rates" onclick="showView('rates',this)">Rate Card</button>
   <button data-view="oneoffs" onclick="showView('oneoffs',this)">One-Offs</button>
   <button data-view="settings" onclick="showView('settings',this)">Settings</button>
-  <span class="gsearch"><input type="search" id="globalSearch" placeholder="Search opportunities, projects, contractors, clients..." onkeydown="if(event.key==='Enter')globalSearch(this.value)"><button class="btn btn-small" onclick="globalSearch(document.getElementById('globalSearch').value)">Go</button></span>
+  <span class="gsearch"><input type="search" id="globalSearch" placeholder="Search opportunities, projects, invoices, contractors, clients..." onkeydown="if(event.key==='Enter')globalSearch(this.value)"><button class="btn btn-small" onclick="globalSearch(document.getElementById('globalSearch').value)">Go</button></span>
 </nav>
 <main id="main"></main>
 <div id="modal" class="modal-backdrop"><div class="modal"><div class="modal-header"><h3 id="modalTitle"></h3><button class="modal-close" onclick="closeModal()">&times;</button></div><div class="modal-body" id="modalBody"></div><div class="modal-footer" id="modalFooter"></div></div></div>
+<div id="invoicePrint" class="print-only"></div>
 <script>
 'use strict';
 /* ============================================================
@@ -243,11 +253,13 @@ const FIREBASE_CONFIG = {
 };
 
 const LS_KEY='va.crm.fw.v1';
-const COMPANY={name:'Visionary Advancement',tagline:'Bringing Your Imagination to Life',phone:'951-836-6522',email:'aaron.visionadv@outlook.com',zelle:'951-836-6522',logo:'logo.png'};
+const COMPANY={name:'Visionary Advancement',tagline:'Bringing Your Imagination to Life',address:'2807 Denton Street, Riverside, CA 92507',phone:'323-900-0157',email:'aaron.visionadv@outlook.com',zelle:'951-836-6522',logo:'logo.png'};
+/* PDF engine — loaded on first use only (no install, no build step) */
+const HTML2PDF_URL='https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
 /* theme */
 function toggleTheme(){document.body.classList.toggle('light');try{localStorage.setItem('va.crm.theme',document.body.classList.contains('light')?'light':'dark');}catch(e){}}
 try{if(localStorage.getItem('va.crm.theme')==='light')document.body.classList.add('light');}catch(e){}
-const COLLS=['projects','submittals','rfis','estimates','rates','oneoffs','contractors','clients','opportunities'];
+const COLLS=['projects','submittals','rfis','estimates','rates','oneoffs','contractors','clients','opportunities','invoices'];
 const PROJECT_STATUSES=['Bidding','Awarded','In Progress','Closeout','Complete','On Hold','Lost'];
 const TERMINAL_PROJECT=['Complete','Lost'];
 const SUB_STAGES=['Product Data','Shop Drawings','Closeouts'];
@@ -257,6 +269,8 @@ const RFI_STATUSES=['Open','Answered','Void'];
 const EST_STATUSES=['Draft','Sent','Approved','Declined','Revised'];
 const OPP_STATUSES=['Watching','Pursuing','Submitted','Awarded','Lost','Passed'];
 const OPP_TERMINAL=['Awarded','Lost','Passed'];
+const INV_STATUSES=['Draft','Sent','Paid','Void'];
+const INV_OPEN=['Draft','Sent'];
 /* Sections with after:true show AFTER the One-Off Library tab in the estimate builder */
 const RATE_SECTIONS=[{key:'architectural',label:'Architectural'},{key:'fire_alarm',label:'Fire Alarm'},{key:'other_systems',label:'Other Systems (Low-Voltage)'},{key:'waterproofing',label:'Waterproofing / Details'},{key:'cup',label:'CUP (Conditional Use Permit)',after:true},{key:'web_dev',label:'Website Development',after:true}];
 const DEFAULT_RATES=[
@@ -317,11 +331,13 @@ const DEFAULT_ONEOFFS=[
  {id:'oo_05',desc:'Expedited drawing fee',amount:400}
 ];
 
-let STATE={projects:[],submittals:[],rfis:[],estimates:[],rates:[],oneoffs:[],contractors:[],clients:[],opportunities:[]};
+let STATE={projects:[],submittals:[],rfis:[],estimates:[],rates:[],oneoffs:[],contractors:[],clients:[],opportunities:[],invoices:[]};
 let FB=null; let CURRENT_VIEW='dashboard'; let SHOW_ARCHIVED=false; let CURRENT_ESTIMATE_ID=null;
 
 function uid(){return Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);}
 function todayISO(){return new Date().toISOString().slice(0,10);}
+function addDaysISO(iso,n){const d=new Date((iso||todayISO())+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
+function val(id){const el=document.getElementById(id);return el?el.value:'';}
 function stamp(){const d=new Date();const p=n=>String(n).padStart(2,'0');return `[${p(d.getMonth()+1)}/${p(d.getDate())}/${String(d.getFullYear()).slice(-2)} ${p(d.getHours())}:${p(d.getMinutes())}]`;}
 function fmtDate(s){if(!s)return '';const d=new Date(s+'T00:00:00');return isNaN(d)?s:d.toLocaleDateString('en-US');}
 function fmtMoney(n){return '$'+(Number(n)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}
@@ -369,6 +385,41 @@ function oppBadge(s){return `<span class="badge opp-${slug(s)}">${escapeHtml(s||
 function projectFinancials(projectId){const ests=active('estimates').filter(e=>e.projectId===projectId&&e.status!=='Declined');const total=ests.reduce((a,e)=>a+estTotal(e),0);const paid=ests.reduce((a,e)=>a+paidAmount(e),0);return {count:ests.length,total,paid,balance:total-paid};}
 function nextEstNumber(){const ymd=todayISO().replace(/-/g,'');const n=STATE.estimates.filter(e=>(e.number||'').startsWith(ymd)).length;return `${ymd}-${n+1}`;}
 
+/* ---------------- invoice helpers ---------------- */
+function invBadge(s){return `<span class="badge inv-${slug(s)}">${escapeHtml(s||'Draft')}</span>`;}
+function estInvoices(estId){return STATE.invoices.filter(i=>i.estimateId===estId);}
+function invoicedAmount(estId){return estInvoices(estId).filter(i=>i.status!=='Void').reduce((a,i)=>a+(Number(i.amount)||0),0);}
+/* Invoice # = estimate #. Each additional invoice on the same estimate adds -B, -C...
+   Voided invoices still count, so a number is never reused. */
+function nextInvoiceNumber(e){const n=estInvoices(e.id).length;const base=e.number||todayISO().replace(/-/g,'');return n===0?base:`${base}-${String.fromCharCode(65+Math.min(n,25))}`;}
+function invTypeLabel(type,pct){return type==='full'?'Full Amount':type==='balance'?'Remaining Balance':type==='percent'?`${Number(pct)||0}% Progress Payment`:'Progress Payment';}
+function invCalc(e,type,pct,fixed){const t=estTotal(e);if(type==='full')return Math.round(t*100)/100;if(type==='balance')return Math.max(0,Math.round(balanceOf(e)*100)/100);if(type==='percent')return Math.round(t*(Number(pct)||0))/100;return Math.round((Number(fixed)||0)*100)/100;}
+function daysBetween(a,b){if(!a||!b)return 0;return Math.round((Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/864e5);}
+const TERM_PRESETS=[0,15,30,45,60,90];
+/* Payment terms picker: presets + custom day count; drives the due date, which stays directly editable too. */
+function termsPicker(prefix,baseDate,dueDate,disabled){
+  const d=Math.max(0,daysBetween(baseDate,dueDate||baseDate));
+  const isPreset=TERM_PRESETS.includes(d);
+  return `<div class="form-group"><label>Payment Terms</label><select id="${prefix}_terms" onchange="applyTerms('${prefix}','${baseDate}')" ${disabled?'disabled':''}>${TERM_PRESETS.map(n=>`<option value="${n}" ${isPreset&&n===d?'selected':''}>${n===0?'Due Upon Receipt':'Net '+n}</option>`).join('')}<option value="custom" ${!isPreset?'selected':''}>Custom days&hellip;</option></select></div>
+  <div class="form-group" id="${prefix}_daysRow" style="${isPreset?'display:none;':''}"><label>Days</label><input type="number" min="0" step="1" id="${prefix}_days" value="${d}" oninput="applyTerms('${prefix}','${baseDate}')" ${disabled?'disabled':''}></div>
+  <div class="form-group"><label>Due Date</label><input type="date" id="${prefix}_due" value="${dueDate||baseDate}" onchange="dueChanged('${prefix}','${baseDate}')" ${disabled?'disabled':''}></div>`;
+}
+function termsBase(prefix,base){return val(prefix+'_date')||base;}
+function applyTerms(prefix,base){
+  const sel=val(prefix+'_terms');const custom=sel==='custom';
+  const row=document.getElementById(prefix+'_daysRow');if(row)row.style.display=custom?'':'none';
+  const days=custom?Math.max(0,parseInt(val(prefix+'_days'))||0):parseInt(sel)||0;
+  if(!custom){const di=document.getElementById(prefix+'_days');if(di)di.value=days;}
+  const due=document.getElementById(prefix+'_due');if(due)due.value=addDaysISO(termsBase(prefix,base),days);
+}
+function dueChanged(prefix,base){
+  const d=Math.max(0,daysBetween(termsBase(prefix,base),val(prefix+'_due')));
+  const sel=document.getElementById(prefix+'_terms');const di=document.getElementById(prefix+'_days');
+  if(di)di.value=d;
+  if(sel){sel.value=TERM_PRESETS.includes(d)?String(d):'custom';const row=document.getElementById(prefix+'_daysRow');if(row)row.style.display=sel.value==='custom'?'':'none';}
+}
+function invOverdue(i){return !!i.dueDate&&i.dueDate<todayISO()&&INV_OPEN.includes(i.status||'Draft');}
+
 /* ---------------- Firebase bootstrap (stub-ready) ---------------- */
 function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s);});}
 async function initBackend(){
@@ -408,6 +459,10 @@ function doPasswordReset(){
 /* ---------------- overdue flag engine (§5) ---------------- */
 function computeFlags(){
   const t=todayISO();const flags=[];
+  STATE.invoices.forEach(i=>{
+    if(invOverdue(i))
+      flags.push({kind:'Invoice',due:i.dueDate,label:`Invoice #${i.number} — ${fmtMoney(i.amount)} unpaid`,ctx:projName(i.projectId),open:`viewInvoice('${i.id}')`});
+  });
   active('opportunities').forEach(o=>{
     if(o.bidDue&&o.bidDue<t&&['Watching','Pursuing'].includes(o.status||'Watching'))
       flags.push({kind:'Opportunity',due:o.bidDue,label:`Bid due date passed — still ${o.status||'Watching'}, nothing submitted`,ctx:o.name,open:`editOpportunity('${o.id}')`});
@@ -472,6 +527,7 @@ VIEWS.dashboard=()=>{
   const openRfis=active('rfis').filter(r=>r.status==='Open');
   const openOpps=active('opportunities').filter(o=>!OPP_TERMINAL.includes(o.status||'Watching'));
   const pipelineValue=openOpps.reduce((a,o)=>a+(Number(o.estValue)||0),0);
+  const openInv=STATE.invoices.filter(i=>INV_OPEN.includes(i.status||'Draft'));
   return `
   <div class="card"><h2>Dashboard</h2>
     <div class="summary-grid">
@@ -484,6 +540,7 @@ VIEWS.dashboard=()=>{
       <div class="summary-tile"><div class="label">Estimated Value</div><div class="value">${fmtMoney(active('estimates').filter(e=>e.status!=='Declined').reduce((a,e)=>a+estTotal(e),0))}</div></div>
       <div class="summary-tile"><div class="label">Balance Paid</div><div class="value money-ok">${fmtMoney(active('estimates').reduce((a,e)=>a+paidAmount(e),0))}</div></div>
       <div class="summary-tile"><div class="label">Outstanding</div><div class="value money-out">${fmtMoney(active('estimates').filter(e=>e.status!=='Declined').reduce((a,e)=>a+Math.max(0,balanceOf(e)),0))}</div></div>
+      <div class="summary-tile" style="cursor:pointer;" onclick="showView('invoices')"><div class="label">Invoiced &middot; Unpaid (${openInv.length})</div><div class="value money-out">${fmtMoney(openInv.reduce((a,i)=>a+(Number(i.amount)||0),0))}</div></div>
     </div>
   </div>
   <div class="card collapsible"><h2 onclick="toggleCard(this)">What's Next <span class="count">${flags.length} flagged</span></h2><div class="card-body">
@@ -756,13 +813,15 @@ function globalSearch(qRaw){
   const hit=s=>String(s||'').toLowerCase().includes(q);
   const op=active('opportunities').filter(o=>hit(o.name)||hit(o.owner)||hit(o.source)||hit((o.specSections||[]).join(' ')));
   const pr=active('projects').filter(p=>hit(p.name)||hit(p.number)||hit(p.address)||hit(p.city)||hit((p.specSections||[]).join(' '))||hit(p.client)||hit(contractorName(p.contractorId))||hit(clientName(p.clientId)));
+  const iv=STATE.invoices.filter(i=>hit(i.number)||hit(i.label));
   const co=active('contractors').filter(x=>hit(x.name)||hit(x.contact)||hit(x.email)||hit(x.phone)||hit(x.address)||hit(x.city)||hit(x.website));
   const cl=active('clients').filter(x=>hit(x.name)||hit(x.contact)||hit(x.email)||hit(x.phone)||hit(x.address)||hit(x.city));
-  const total=op.length+pr.length+co.length+cl.length;
+  const total=op.length+pr.length+iv.length+co.length+cl.length;
   openModal(`Search — "${escapeHtml(qRaw.trim())}" (${total} result${total===1?'':'s'})`,
-    total===0?'<div class="empty-state">No matches across opportunities, projects, contractors, or clients.</div>':`
+    total===0?'<div class="empty-state">No matches across opportunities, projects, invoices, contractors, or clients.</div>':`
     ${op.map(o=>`<a class="gres" onclick="closeModal();editOpportunity('${o.id}')"><span class="kind">Opportunity</span><strong>${escapeHtml(o.name)}</strong> ${oppBadge(o.status)} <span class="help-text">${escapeHtml(o.owner||'')}</span></a>`).join('')}
     ${pr.map(p=>`<a class="gres" onclick="closeModal();editProject('${p.id}')"><span class="kind">Project</span><strong>${escapeHtml(p.name)}</strong> ${statusBadge(p.status)} <span class="help-text">${escapeHtml(projParty(p))}</span></a>`).join('')}
+    ${iv.map(i=>`<a class="gres" onclick="closeModal();viewInvoice('${i.id}')"><span class="kind">Invoice</span><strong>#${escapeHtml(i.number)}</strong> ${invBadge(i.status)} <span class="help-text">${fmtMoney(i.amount)} &bull; ${escapeHtml(projName(i.projectId))}</span></a>`).join('')}
     ${co.map(x=>`<a class="gres" onclick="closeModal();editParty('contractors','${x.id}')"><span class="kind">Contractor</span><strong>${escapeHtml(x.name)}</strong> <span class="help-text">${escapeHtml(x.contact||'')} ${escapeHtml(x.phone||'')}</span></a>`).join('')}
     ${cl.map(x=>`<a class="gres" onclick="closeModal();editParty('clients','${x.id}')"><span class="kind">Client</span><strong>${escapeHtml(x.name)}</strong> <span class="help-text">${escapeHtml(x.contact||'')} ${escapeHtml(x.phone||'')}</span></a>`).join('')}`,
     '<button class="btn btn-secondary" onclick="closeModal()">Close</button>');
@@ -794,6 +853,7 @@ VIEWS.estimateBuilder=()=>{
     <div class="toolbar"><button class="btn btn-secondary" onclick="showView('estimates')">&larr; All Estimates</button>
     <button class="btn btn-secondary" onclick="duplicateEstimate('${e.id}')">Duplicate</button>
     <button class="btn btn-secondary" onclick="printEstimate()">Print / PDF</button>
+    <button class="btn" onclick="openInvoiceForm('${e.id}')">+ Create Invoice</button>
     <button class="btn btn-secondary" onclick="archiveDoc('estimates','${e.id}',${!e.archived});showView('estimates')">${e.archived?'Unarchive':'Archive'}</button></div>
     <div class="form-row">
       <div class="form-group"><label>Estimate #</label><input id="ef_number" value="${escapeAttr(e.number||'')}" onchange="persistEstimateHeader()"></div>
@@ -830,6 +890,10 @@ VIEWS.estimateBuilder=()=>{
       <button class="btn" onclick="addPayment()">Save Payment</button> <button class="btn btn-secondary" onclick="togglePayForm()">Cancel</button>
     </div>
     <div id="payList"></div>
+  </div>
+  <div class="card"><h2>Invoices <span class="count">${fmtMoney(invoicedAmount(e.id))} billed &middot; invoice # = estimate #</span></h2>
+    <div class="toolbar"><button class="btn" onclick="openInvoiceForm('${e.id}')">+ Create Invoice</button><span class="help-text">Bill the full amount, a % split, a fixed amount, or the remaining balance.</span></div>
+    ${invoiceTable(estInvoices(e.id).slice().sort((a,b)=>(a.number||'').localeCompare(b.number||'')),false)}
   </div>
   <div class="card">${notesBlock('estimates',e.id)}</div>
   <div class="card print-only" id="estimatePrint"></div>`;
@@ -876,8 +940,8 @@ function buildPrintBlock(){
   <p style="font-size:10px;font-style:italic;margin-top:20px;color:#000;">Above information is not an invoice and is only an estimate of services described. Payment is collected prior to provision of services.</p>`;
 }
 function printEstimate(){buildPrintBlock();document.body.classList.add('est-print');window.print();}
-window.addEventListener('beforeprint',()=>{if(CURRENT_VIEW==='estimateBuilder'){buildPrintBlock();document.body.classList.add('est-print');}});
-window.addEventListener('afterprint',()=>document.body.classList.remove('est-print'));
+window.addEventListener('beforeprint',()=>{if(document.body.classList.contains('inv-print'))return;if(CURRENT_VIEW==='estimateBuilder'){buildPrintBlock();document.body.classList.add('est-print');}});
+window.addEventListener('afterprint',()=>{document.body.classList.remove('est-print');document.body.classList.remove('inv-print');});
 POST.estimateBuilder=()=>{rerenderLineItems();renderPayList();};
 let _liT=null;
 function persistLineItems(){const e=byId('estimates',CURRENT_ESTIMATE_ID);if(!e)return;clearTimeout(_liT);_liT=setTimeout(()=>patchDoc('estimates',e.id,{lineItems:e.lineItems,savings:e.savings}),400);}
@@ -898,6 +962,240 @@ function markPaidInFull(){const e=byId('estimates',CURRENT_ESTIMATE_ID);if(!e)re
 function voidPayment(pid){const e=byId('estimates',CURRENT_ESTIMATE_ID);const p=(e.payments||[]).find(x=>x.id===pid);if(!p)return;if(!confirm('Void this payment? It stays on record but no longer counts toward the balance.'))return;p.void=true;patchDoc('estimates',e.id,{payments:e.payments});renderPayList();recalcEstimate();}
 function renderPayList(){const e=byId('estimates',CURRENT_ESTIMATE_ID);const wrap=document.getElementById('payList');if(!e||!wrap)return;const ps=(e.payments||[]).slice().sort((a,b)=>(a.date||'').localeCompare(b.date||''));wrap.innerHTML=ps.length===0?'<div class="empty-state">No payments recorded.</div>':`<table><thead><tr><th>Date</th><th>Method</th><th>Reference</th><th class="num">Amount</th><th></th></tr></thead><tbody>${ps.map(p=>`<tr style="${p.void?'opacity:0.45;text-decoration:line-through;':''}"><td>${fmtDate(p.date)}</td><td>${escapeHtml(p.method||'')}</td><td>${escapeHtml(p.note||'')}</td><td class="num">${fmtMoney(p.amount)}</td><td>${p.void?'<span class="help-text">voided</span>':`<button class="btn btn-small btn-secondary" onclick="voidPayment('${p.id}')">Void</button>`}</td></tr>`).join('')}</tbody></table>`;}
 function duplicateEstimate(id){const orig=byId('estimates',id);if(!orig)return;const copy=JSON.parse(JSON.stringify(orig));copy.id=uid();copy.number=nextEstNumber();copy.date=todayISO();copy.status='Draft';copy.payments=[];copy.notes=[];copy.archived=false;copy.lineItems=copy.lineItems.map(l=>({...l,id:uid()}));createDoc('estimates',copy);openEstimate(copy.id);}
+
+/* ---------------- invoices ----------------
+   An invoice is an issued document: amount + scope are SNAPSHOTTED at
+   creation and never edited (void & reissue instead). Only due date,
+   message and status change afterward. Paying an invoice records the
+   payment on its estimate, so balances stay in one place. */
+function invoiceTable(list,showProject){
+  if(list.length===0)return '<div class="empty-state">No invoices yet.</div>';
+  return `<table><thead><tr><th>Invoice #</th><th>Date</th><th>Due</th>${showProject?'<th>Project</th>':''}<th>For</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead><tbody>
+  ${list.map(i=>{const od=invOverdue(i);const onReceipt=!i.dueDate||i.dueDate<=i.date;return `<tr style="${i.status==='Void'?'opacity:0.5;':''}"><td><strong>${escapeHtml(i.number)}</strong></td><td>${fmtDate(i.date)}</td>
+  <td style="${od?'color:var(--alert);font-weight:bold;':''}">${onReceipt?'On receipt':fmtDate(i.dueDate)}${od?' &#9888;':''}</td>
+  ${showProject?`<td>${escapeHtml(projName(i.projectId))}</td>`:''}<td>${escapeHtml(i.label||'')}</td><td class="num">${fmtMoney(i.amount)}</td><td>${invBadge(i.status)}</td>
+  <td style="white-space:nowrap;"><button class="btn btn-small" onclick="downloadInvoicePdf('${i.id}')">PDF</button> <button class="btn btn-small btn-secondary" onclick="viewInvoice('${i.id}')">Open</button></td></tr>`;}).join('')}</tbody></table>`;
+}
+VIEWS.invoices=()=>{
+  const sf=window._ivf||'';
+  const list=STATE.invoices.filter(i=>!sf||(sf==='Overdue'?invOverdue(i):(i.status||'Draft')===sf)).slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.number||'').localeCompare(a.number||''));
+  const unpaid=STATE.invoices.filter(i=>INV_OPEN.includes(i.status||'Draft'));
+  return `<div class="card"><h2>Invoices <span class="count">${unpaid.length} unpaid &middot; ${fmtMoney(unpaid.reduce((a,i)=>a+(Number(i.amount)||0),0))}</span></h2>
+  <p class="help-text">Create invoices from an estimate (Estimates &rarr; Open &rarr; + Create Invoice). Invoice # matches the estimate #; split invoices add -B, -C&hellip;</p>
+  <div class="toolbar"><select onchange="window._ivf=this.value;render()"><option value="">All statuses</option>${[...INV_STATUSES,'Overdue'].map(s=>`<option ${sf===s?'selected':''}>${s}</option>`).join('')}</select></div>
+  ${invoiceTable(list,true)}</div>`;
+};
+function openInvoiceForm(estId){
+  const e=byId('estimates',estId);if(!e)return;
+  if(estTotal(e)<=0){alert('Add line items to this estimate before invoicing.');return;}
+  const total=estTotal(e),paid=paidAmount(e),billed=invoicedAmount(e.id),bal=balanceOf(e);
+  const defType=(paid>0||estInvoices(e.id).length)?'balance':'full';
+  const date=todayISO();
+  openModal('New Invoice — Estimate '+(e.number||''),`
+    <div class="inv-box">
+      <div class="row"><span>Contract Total</span><strong>${fmtMoney(total)}</strong></div>
+      <div class="row"><span>Paid to Date</span><span class="money-ok">${fmtMoney(paid)}</span></div>
+      <div class="row"><span>Already Invoiced (not void)</span><span>${fmtMoney(billed)}</span></div>
+      <div class="row"><span>Balance Outstanding</span><span class="${bal>0.005?'money-out':'money-ok'}">${fmtMoney(bal)}</span></div>
+    </div>
+    <div class="form-row"><div class="form-group"><label>Invoice #</label><input id="if_number" value="${escapeAttr(nextInvoiceNumber(e))}"><div class="help-text">Matches the estimate #. Split invoices add -B, -C&hellip;</div></div>
+    <div class="form-group"><label>Invoice Date</label><input type="date" id="if_date" value="${date}" onchange="applyTerms('if','${date}')"></div></div>
+    <div class="form-row">${termsPicker('if',date,addDaysISO(date,15),false)}</div>
+    <div class="form-row"><div class="form-group"><label>Bill For</label><select id="if_type" onchange="invFormRecalc('${e.id}')">
+      <option value="full" ${defType==='full'?'selected':''}>Full contract amount</option>
+      <option value="balance" ${defType==='balance'?'selected':''}>Remaining balance</option>
+      <option value="percent">Percentage split</option>
+      <option value="fixed">Fixed amount</option></select></div>
+    <div class="form-group" id="if_pctRow" style="display:none;"><label>Percent of Contract</label><input type="number" id="if_pct" min="1" max="100" step="any" value="50" oninput="invFormRecalc('${e.id}')"></div>
+    <div class="form-group" id="if_fixedRow" style="display:none;"><label>Amount ($)</label><input type="number" id="if_fixed" min="0" step="0.01" oninput="invFormRecalc('${e.id}')"></div></div>
+    <div class="form-row"><div class="form-group"><label>Line on Invoice</label><input id="if_label" oninput="this.dataset.touched='1'"><div class="help-text">How this charge reads to the client, e.g. "50% Deposit" or "Final Payment".</div></div></div>
+    <div class="form-row"><div class="form-group"><label>Message to Client (optional)</label><textarea id="if_msg" placeholder="Prints in a box on the invoice"></textarea></div></div>
+    <div class="inv-box" style="font-size:15px;"><div class="row"><strong>This Invoice</strong><strong id="if_preview">$0.00</strong></div><div class="help-text" id="if_after"></div></div>`,
+    `<button class="btn btn-secondary" onclick="closeModal()">Cancel</button><button class="btn" onclick="saveInvoice('${e.id}')">Create Invoice</button>`);
+  invFormRecalc(e.id);
+}
+function invFormRecalc(estId){
+  const e=byId('estimates',estId);if(!e)return;
+  const type=val('if_type'),pct=parseFloat(val('if_pct'))||0,fixed=parseFloat(val('if_fixed'))||0;
+  document.getElementById('if_pctRow').style.display=type==='percent'?'':'none';
+  document.getElementById('if_fixedRow').style.display=type==='fixed'?'':'none';
+  const amt=invCalc(e,type,pct,fixed);
+  setTxt('if_preview',fmtMoney(amt));
+  const lbl=document.getElementById('if_label');if(lbl&&!lbl.dataset.touched)lbl.value=invTypeLabel(type,pct);
+  const after=balanceOf(e)-amt;
+  setTxt('if_after',after>0.005?`Remaining after this invoice is paid: ${fmtMoney(after)}`:after<-0.005?`⚠ Exceeds the balance outstanding by ${fmtMoney(-after)}`:'This invoice clears the balance in full.');
+}
+function saveInvoice(estId){
+  const e=byId('estimates',estId);if(!e)return;
+  const number=val('if_number').trim();
+  if(!number){alert('Invoice # is required.');return;}
+  if(STATE.invoices.some(i=>i.number===number)){alert(`Invoice # ${number} already exists. Use a different number.`);return;}
+  const type=val('if_type'),pct=parseFloat(val('if_pct'))||0,fixed=parseFloat(val('if_fixed'))||0;
+  const amount=invCalc(e,type,pct,fixed);
+  if(!(amount>0)){alert('Invoice amount must be greater than zero.');return;}
+  const bal=balanceOf(e);
+  if(amount>bal+0.005&&!confirm(`This invoice (${fmtMoney(amount)}) is more than the balance outstanding (${fmtMoney(bal)}). Create it anyway?`))return;
+  const date=val('if_date')||todayISO();
+  const id=uid();
+  createDoc('invoices',{id,estimateId:e.id,projectId:e.projectId,number,date,dueDate:val('if_due')||date,type,percent:type==='percent'?pct:null,amount,
+    label:val('if_label').trim()||invTypeLabel(type,pct),message:val('if_msg').trim(),status:'Draft',
+    snapshot:{lines:(e.lineItems||[]).map(l=>({desc:l.desc||'',amount:Math.round((Number(l.qty)||0)*(Number(l.rate)||0)*100)/100})),subtotal:estSubtotal(e),discount:Number(e.savings)||0,total:estTotal(e),paidBefore:paidAmount(e)},
+    archived:false});
+  closeModal();render();viewInvoice(id);
+}
+function viewInvoice(id){
+  const i=byId('invoices',id);if(!i)return;
+  const e=byId('estimates',i.estimateId);
+  const locked=i.status==='Void';
+  const canShare=!!(navigator.share&&navigator.canShare&&window.File)&&window.matchMedia&&matchMedia('(pointer:coarse)').matches;
+  openModal(`Invoice #${i.number}`,`
+    <div class="inv-box">
+      <div class="row"><span>Status</span>${invBadge(i.status)}</div>
+      <div class="row"><span>Project</span><span>${escapeHtml(projName(i.projectId))}</span></div>
+      <div class="row"><span>Estimate</span><span>${e?`<a style="color:var(--brand-light);cursor:pointer;text-decoration:underline;" onclick="openEstimate('${e.id}')">#${escapeHtml(e.number||'')}</a>`:'—'}</span></div>
+      <div class="row"><span>Invoice Date</span><span>${fmtDate(i.date)}</span></div>
+      <div class="row"><span>${escapeHtml(i.label||'')}</span><strong>${fmtMoney(i.amount)}</strong></div>
+      ${i.status==='Paid'?`<div class="row"><span>Paid</span><span class="money-ok">${fmtDate(i.paidDate)}${i.paidMethod?' &middot; '+escapeHtml(i.paidMethod):''}</span></div>`:''}
+      ${invOverdue(i)?`<div class="row" style="color:var(--alert);font-weight:bold;"><span>&#9888; Overdue</span><span>due ${fmtDate(i.dueDate)}</span></div>`:''}
+    </div>
+    <div class="form-row">${termsPicker('iv',i.date,i.dueDate,locked)}</div>
+    <div class="form-row"><div class="form-group"><label>Message to Client</label><textarea id="iv_msg" ${locked?'disabled':''}>${escapeHtml(i.message||'')}</textarea></div></div>
+    ${INV_OPEN.includes(i.status||'Draft')?`<div id="iv_payForm" class="inv-box" style="display:none;"><div class="form-row"><div class="form-group"><label>Payment Date</label><input type="date" id="iv_payDate" value="${todayISO()}"></div>
+      <div class="form-group"><label>Method</label><select id="iv_payMethod"><option>Zelle</option><option>Check</option><option>Cash</option><option>Credit Card</option><option>ACH / Bank Transfer</option><option>Other</option></select></div></div>
+      <button class="btn" style="background:var(--ok);" onclick="markInvoicePaid('${i.id}')">Confirm Payment of ${fmtMoney(i.amount)}</button>
+      <div class="help-text">Records the payment on estimate #${escapeHtml(e?.number||'')} and marks this invoice Paid.</div></div>`:''}
+    <p class="help-text">Amount and scope are locked once issued. To change them, void this invoice and create a new one.</p>`,
+    `<button class="btn" onclick="downloadInvoicePdf('${i.id}')">&#8681; Download PDF</button>
+    ${canShare?`<button class="btn" onclick="shareInvoicePdf('${i.id}')">Share PDF</button>`:''}
+    <button class="btn btn-secondary" onclick="printInvoice('${i.id}')">Print</button>
+    ${i.status==='Draft'?`<button class="btn btn-secondary" onclick="setInvoiceStatus('${i.id}','Sent')">Mark Sent</button>`:''}
+    ${INV_OPEN.includes(i.status||'Draft')?`<button class="btn btn-secondary" onclick="document.getElementById('iv_payForm').style.display='block'">Record Payment</button>`:''}
+    ${!locked?`<button class="btn btn-secondary" onclick="voidInvoice('${i.id}')">Void</button><button class="btn btn-secondary" onclick="saveInvoiceEdits('${i.id}')">Save</button>`:''}
+    <button class="btn btn-secondary" onclick="closeModal()">Close</button>`);
+}
+/* pull unsaved due-date / message edits from the open invoice modal */
+function captureInvoiceEdits(id){
+  const i=byId('invoices',id);if(!i||i.status==='Void')return;
+  const d=document.getElementById('iv_due'),m=document.getElementById('iv_msg');
+  if(!d||!m)return;
+  const patch={};
+  if(d.value!==(i.dueDate||''))patch.dueDate=d.value;
+  if(m.value.trim()!==(i.message||''))patch.message=m.value.trim();
+  if(Object.keys(patch).length)patchDoc('invoices',id,patch);
+}
+function saveInvoiceEdits(id){captureInvoiceEdits(id);render();viewInvoice(id);}
+function setInvoiceStatus(id,status){captureInvoiceEdits(id);patchDoc('invoices',id,status==='Sent'?{status,sentDate:todayISO()}:{status});render();viewInvoice(id);}
+function markInvoicePaid(id){
+  const i=byId('invoices',id);if(!i)return;
+  const e=byId('estimates',i.estimateId);
+  if(!e){alert('The source estimate for this invoice was not found.');return;}
+  const date=val('iv_payDate')||todayISO(),method=val('iv_payMethod')||'Zelle';
+  const bal=balanceOf(e);
+  if(i.amount>bal+0.005&&!confirm(`This payment (${fmtMoney(i.amount)}) is more than the estimate's balance (${fmtMoney(bal)}). Record it anyway?`))return;
+  captureInvoiceEdits(id);
+  appendPayment(e.id,{id:uid(),date,amount:i.amount,method,note:`Invoice #${i.number}`,invoiceId:i.id});
+  patchDoc('invoices',id,{status:'Paid',paidDate:date,paidMethod:method});
+  render();viewInvoice(id);
+}
+function voidInvoice(id){
+  const i=byId('invoices',id);if(!i)return;
+  if(!confirm(`Void invoice #${i.number}? It stays on record marked VOID and stops counting as billed.${i.status==='Paid'?"\n\nThe payment already recorded on the estimate stays — void it under the estimate's Payments if it should not count.":''}`))return;
+  patchDoc('invoices',id,{status:'Void',voidDate:todayISO()});
+  render();viewInvoice(id);
+}
+/* The invoice document — one source for both Print and PDF. Inline styles only, black on white. */
+function invoiceDocHtml(i){
+  const p=byId('projects',i.projectId);
+  const gc=p?byId('contractors',p.contractorId):null;
+  const cl=p?byId('clients',p.clientId):null;
+  const s=i.snapshot||{lines:[],subtotal:i.amount,discount:0,total:i.amount,paidBefore:0};
+  const dueTxt=(!i.dueDate||i.dueDate<=i.date)?'Upon Receipt':fmtDate(i.dueDate);
+  const after=Math.max(0,(Number(s.total)||0)-(Number(s.paidBefore)||0)-(Number(i.amount)||0));
+  const stampTxt=i.status==='Paid'?'PAID':i.status==='Void'?'VOID':'';
+  const stampColor=i.status==='Paid'?'#2E7D32':'#888888';
+  const exact='-webkit-print-color-adjust:exact;print-color-adjust:exact;';
+  const party=(x,title)=>x?`<td style="border:none;vertical-align:top;padding:0 18px 0 0;width:33%;"><div style="font-size:10px;font-weight:bold;color:#1F4E78;text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px;">${title}</div><div style="font-size:12.5px;line-height:1.45;color:#000;"><strong>${escapeHtml(x.name)}</strong>${x.contact?'<br>'+escapeHtml(x.contact):''}${x.address?'<br>'+escapeHtml(x.address):''}${x.city?'<br>'+escapeHtml(x.city):''}${x.phone?'<br>'+escapeHtml(x.phone):''}${x.email?'<br>'+escapeHtml(x.email):''}</div></td>`:'';
+  const billBlocks=gc||cl?party(gc,'Bill To')+party(cl,gc?'Client':'Bill To'):(p&&p.client?party({name:p.client},'Bill To'):'');
+  const row=(l,v,st)=>`<div style="display:flex;justify-content:space-between;padding:3px 0;${st||''}"><span>${l}</span><span>${v}</span></div>`;
+  const td='padding:7px 8px;border:none;border-bottom:1px solid #DDDDDD;font-size:12.5px;color:#000;background:#fff;';
+  return `<div style="font-family:Arial,Helvetica,sans-serif;color:#000;background:#fff;position:relative;">
+  ${stampTxt?`<div style="position:absolute;top:490px;left:70px;transform:rotate(-14deg);border:4px solid ${stampColor};color:${stampColor};font-size:46px;font-weight:bold;padding:2px 20px;border-radius:8px;opacity:.55;letter-spacing:6px;">${stampTxt}</div>`:''}
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #1F4E78;padding-bottom:12px;margin-bottom:14px;">
+    <img src="${COMPANY.logo}" alt="${escapeAttr(COMPANY.name)}" style="width:290px;height:auto;display:block;">
+    <div style="text-align:right;color:#000;">
+      <div style="font-size:30px;font-weight:bold;color:#1F4E78;letter-spacing:2px;">INVOICE</div>
+      <div style="font-size:13px;margin-top:6px;"><strong>Invoice #:</strong> ${escapeHtml(i.number)}</div>
+      <div style="font-size:13px;margin-top:2px;"><strong>Date:</strong> ${fmtDate(i.date)}</div>
+      <div style="font-size:13px;margin-top:2px;"><strong>Due:</strong> ${dueTxt}</div>
+      ${daysBetween(i.date,i.dueDate)>0?`<div style="font-size:13px;margin-top:2px;"><strong>Terms:</strong> Net ${daysBetween(i.date,i.dueDate)}</div>`:''}
+    </div>
+  </div>
+  <table style="width:100%;min-width:0;border:none;border-collapse:collapse;margin-bottom:16px;"><tr>
+    ${billBlocks}
+    <td style="border:none;vertical-align:top;padding:0;"><div style="font-size:10px;font-weight:bold;color:#1F4E78;text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px;">Project</div><div style="font-size:12.5px;line-height:1.45;color:#000;"><strong>${escapeHtml(p?.name||'')}</strong>${p?.address?'<br>'+escapeHtml(p.address):''}${p?.city?'<br>'+escapeHtml(p.city):''}</div></td>
+  </tr></table>
+  <table style="width:100%;min-width:0;border-collapse:collapse;margin-bottom:14px;">
+    <thead><tr><th style="background:#1F4E78;color:#fff;padding:8px;text-align:left;font-size:11px;letter-spacing:.5px;${exact}">SCOPE OF WORK</th><th style="background:#1F4E78;color:#fff;padding:8px;text-align:right;font-size:11px;width:130px;letter-spacing:.5px;${exact}">AMOUNT</th></tr></thead>
+    <tbody>${(s.lines||[]).map(l=>`<tr><td style="${td}">${escapeHtml(l.desc)}</td><td style="${td}text-align:right;">${fmtMoney(l.amount)}</td></tr>`).join('')}</tbody>
+  </table>
+  <div style="width:340px;margin-left:auto;font-size:13px;color:#000;">
+    ${row('Subtotal',fmtMoney(s.subtotal))}
+    ${Number(s.discount)?row('Discount','&minus;'+fmtMoney(s.discount)):''}
+    ${row('<strong>Contract Total</strong>','<strong>'+fmtMoney(s.total)+'</strong>','border-top:1px solid #999;margin-top:2px;padding-top:5px;')}
+    ${Number(s.paidBefore)>0?row('Paid to Date','&minus;'+fmtMoney(s.paidBefore)):''}
+    <div style="background:#EEF3F8;border:2px solid #1F4E78;border-radius:6px;padding:10px 12px;margin-top:10px;${exact}">
+      ${row('This Invoice &mdash; '+escapeHtml(i.label||''),fmtMoney(i.amount))}
+      <div style="display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid #1F4E78;margin-top:6px;padding-top:6px;color:#1F4E78;font-weight:bold;"><span style="font-size:14px;">${i.status==='Paid'?'PAID':'AMOUNT DUE'}</span><span style="font-size:20px;">${i.status==='Paid'?fmtDate(i.paidDate):fmtMoney(i.amount)}</span></div>
+    </div>
+    ${after>0.005&&i.status!=='Void'?`<div style="font-size:11px;color:#444;text-align:right;margin-top:5px;">Remaining contract balance after this invoice: ${fmtMoney(after)}</div>`:''}
+  </div>
+  <div style="border:2px solid #1F4E78;border-radius:6px;padding:10px 14px;margin-top:18px;font-size:13px;color:#000;"><strong style="color:#1F4E78;">Payment:</strong> Zelle &mdash; ${escapeHtml(COMPANY.zelle)} &nbsp;&middot;&nbsp; Please include <strong>Invoice #${escapeHtml(i.number)}</strong> in the memo.</div>
+  ${i.message?`<div style="border:1px solid #999;border-radius:6px;padding:10px 14px;margin-top:12px;color:#000;"><div style="font-size:10px;font-weight:bold;color:#1F4E78;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px;">Notes</div><div style="font-size:12.5px;white-space:pre-wrap;">${escapeHtml(i.message)}</div></div>`:''}
+  <div style="text-align:center;margin-top:24px;font-size:12px;color:#1F4E78;font-weight:bold;">Thank you for your business!</div>
+  <div style="text-align:center;margin-top:3px;font-size:10px;color:#444;">${escapeHtml(COMPANY.name)} &middot; ${escapeHtml(COMPANY.address)} &middot; ${escapeHtml(COMPANY.phone)} &middot; ${escapeHtml(COMPANY.email)}</div>
+  </div>`;
+}
+function printInvoice(id){
+  captureInvoiceEdits(id);
+  const i=byId('invoices',id);if(!i)return;
+  document.getElementById('invoicePrint').innerHTML=invoiceDocHtml(i);
+  document.body.classList.remove('est-print');
+  document.body.classList.add('inv-print');
+  window.print();
+}
+function invoiceFileName(i){return `Invoice-${String(i.number).replace(/[^A-Za-z0-9_-]/g,'_')}.pdf`;}
+async function ensurePdfLib(){if(window.html2pdf)return true;try{await loadScript(HTML2PDF_URL);}catch(e){return false;}return !!window.html2pdf;}
+async function buildInvoiceEl(i){
+  await new Promise(r=>{const img=new Image();img.onload=img.onerror=r;img.src=COMPANY.logo;});
+  const el=document.createElement('div');
+  el.style.cssText='width:7.5in;background:#fff;color:#000;';
+  el.innerHTML=invoiceDocHtml(i);
+  return el;
+}
+function pdfOptions(i){return {margin:[0.45,0.5,0.45,0.5],filename:invoiceFileName(i),image:{type:'jpeg',quality:0.98},html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff'},jsPDF:{unit:'in',format:'letter',orientation:'portrait'},pagebreak:{mode:['css','legacy']}};}
+let PDF_BUSY=false;
+async function withPdf(id,fn){
+  if(PDF_BUSY)return;
+  captureInvoiceEdits(id);
+  const i=byId('invoices',id);if(!i)return;
+  PDF_BUSY=true;
+  try{
+    if(!await ensurePdfLib()){alert('The PDF engine could not load (are you offline?). Opening Print instead — choose "Save as PDF".');printInvoice(id);return;}
+    const el=await buildInvoiceEl(i);
+    await fn(i,el);
+  }catch(err){console.error(err);alert('PDF failed: '+(err&&err.message||err)+'\nUse Print and choose "Save as PDF" instead.');}
+  finally{PDF_BUSY=false;}
+}
+function afterSendPrompt(id){const i=byId('invoices',id);if(i&&i.status==='Draft'&&confirm(`Mark invoice #${i.number} as Sent?`))setInvoiceStatus(id,'Sent');}
+function downloadInvoicePdf(id){return withPdf(id,async(i,el)=>{await html2pdf().set(pdfOptions(i)).from(el).save();afterSendPrompt(id);});}
+function shareInvoicePdf(id){return withPdf(id,async(i,el)=>{
+  const blob=await html2pdf().set(pdfOptions(i)).from(el).outputPdf('blob');
+  const file=new File([blob],invoiceFileName(i),{type:'application/pdf'});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){
+    try{await navigator.share({files:[file],title:`Invoice ${i.number}`,text:`Invoice ${i.number} from ${COMPANY.name}`});afterSendPrompt(id);}
+    catch(err){if(err&&err.name!=='AbortError')throw err;}
+  }else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=invoiceFileName(i);a.click();afterSendPrompt(id);}
+});}
 
 /* ---------------- rate card & one-off library ---------------- */
 VIEWS.rates=()=>`<div class="card"><h2>Rate Card</h2><p class="help-text">Edits save on change. New estimates pull current rates; existing estimates keep the rates they were built with. Archived rates stay on old records.</p>
