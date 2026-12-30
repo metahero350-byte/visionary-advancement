@@ -259,7 +259,7 @@ const HTML2PDF_URL='https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/ht
 /* theme */
 function toggleTheme(){document.body.classList.toggle('light');try{localStorage.setItem('va.crm.theme',document.body.classList.contains('light')?'light':'dark');}catch(e){}}
 try{if(localStorage.getItem('va.crm.theme')==='light')document.body.classList.add('light');}catch(e){}
-const COLLS=['projects','submittals','rfis','estimates','rates','oneoffs','contractors','clients','opportunities','invoices'];
+const COLLS=['projects','submittals','rfis','estimates','rates','oneoffs','contractors','clients','opportunities','invoices','settings'];
 const PROJECT_STATUSES=['Bidding','Awarded','In Progress','Closeout','Complete','On Hold','Lost'];
 const TERMINAL_PROJECT=['Complete','Lost'];
 const SUB_STAGES=['Product Data','Shop Drawings','Closeouts'];
@@ -331,7 +331,7 @@ const DEFAULT_ONEOFFS=[
  {id:'oo_05',desc:'Expedited drawing fee',amount:400}
 ];
 
-let STATE={projects:[],submittals:[],rfis:[],estimates:[],rates:[],oneoffs:[],contractors:[],clients:[],opportunities:[],invoices:[]};
+let STATE={projects:[],submittals:[],rfis:[],estimates:[],rates:[],oneoffs:[],contractors:[],clients:[],opportunities:[],invoices:[],settings:[]};
 let FB=null; let CURRENT_VIEW='dashboard'; let SHOW_ARCHIVED=false; let CURRENT_ESTIMATE_ID=null;
 
 function uid(){return Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);}
@@ -417,6 +417,23 @@ function dueChanged(prefix,base){
   const sel=document.getElementById(prefix+'_terms');const di=document.getElementById(prefix+'_days');
   if(di)di.value=d;
   if(sel){sel.value=TERM_PRESETS.includes(d)?String(d):'custom';const row=document.getElementById(prefix+'_daysRow');if(row)row.style.display=sel.value==='custom'?'':'none';}
+}
+/* Check payee — defaults to the owner until a business bank account exists.
+   Stored in the synced 'settings' collection so every device uses the same default. */
+const PAYEE_OPTIONS=['Aaron Duchane','Visionary Advancement'];
+const DEFAULT_PAYEE='Aaron Duchane';
+function companySettings(){return byId('settings','company')||{};}
+function defaultPayee(){return companySettings().checksPayableTo??DEFAULT_PAYEE;}
+function setDefaultPayee(v){const s=byId('settings','company');if(s)patchDoc('settings','company',{checksPayableTo:v});else createDoc('settings',{id:'company',checksPayableTo:v});}
+function invPayee(i){return i.payableTo??DEFAULT_PAYEE;} /* invoices issued before this field existed stay 'Aaron Duchane'; flipping the default never rewrites an issued invoice */
+function payeeSelect(id,current,disabled){const opts=PAYEE_OPTIONS.includes(current)?PAYEE_OPTIONS:[...PAYEE_OPTIONS,current];return `<select id="${id}" ${disabled?'disabled':''}>${opts.map(o=>`<option ${o===current?'selected':''}>${escapeHtml(o)}</option>`).join('')}</select>`;}
+function paymentBoxHtml(payee,invNumber){
+  return `<div style="border:2px solid #1F4E78;border-radius:6px;padding:10px 14px;margin-top:18px;font-size:13px;color:#000;line-height:1.6;">
+    <div style="font-size:10px;font-weight:bold;color:#1F4E78;text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px;">Payment Options</div>
+    <div><strong>Zelle:</strong> ${escapeHtml(COMPANY.zelle)}</div>
+    <div><strong>Check:</strong> Payable to <strong>${escapeHtml(payee)}</strong> &mdash; mail to ${escapeHtml(COMPANY.address)}</div>
+    ${invNumber?`<div style="margin-top:2px;">Please include <strong>Invoice #${escapeHtml(invNumber)}</strong> in the memo.</div>`:''}
+  </div>`;
 }
 function invOverdue(i){return !!i.dueDate&&i.dueDate<todayISO()&&INV_OPEN.includes(i.status||'Draft');}
 
@@ -935,7 +952,7 @@ function buildPrintBlock(){
     ${paid>0?`<div style="display:flex;justify-content:space-between;padding:3px 0;"><span>Paid to Date</span><span>${fmtMoney(paid)}</span></div>
     <div style="display:flex;justify-content:space-between;padding:3px 0;font-weight:bold;"><span>Balance Due</span><span>${fmtMoney(bal)}</span></div>`:''}
   </div>
-  <div style="border:2px solid #1F4E78;border-radius:6px;padding:10px 14px;margin-top:18px;font-size:13px;color:#000;"><strong style="color:#1F4E78;">Payment:</strong> Zelle &mdash; ${escapeHtml(COMPANY.zelle)}</div>
+  ${paymentBoxHtml(defaultPayee(),'')}
   ${notes.length?`<div style="border:1px solid #999;border-radius:6px;padding:10px 14px;margin-top:14px;color:#000;"><div style="font-size:11px;font-weight:bold;color:#1F4E78;text-transform:uppercase;margin-bottom:6px;">Notes</div>${notes.map(t=>`<div style="font-size:13px;padding:2px 0;white-space:pre-wrap;">${t}</div>`).join('')}</div>`:''}
   <p style="font-size:10px;font-style:italic;margin-top:20px;color:#000;">Above information is not an invoice and is only an estimate of services described. Payment is collected prior to provision of services.</p>`;
 }
@@ -1009,6 +1026,7 @@ function openInvoiceForm(estId){
     <div class="form-group" id="if_pctRow" style="display:none;"><label>Percent of Contract</label><input type="number" id="if_pct" min="1" max="100" step="any" value="50" oninput="invFormRecalc('${e.id}')"></div>
     <div class="form-group" id="if_fixedRow" style="display:none;"><label>Amount ($)</label><input type="number" id="if_fixed" min="0" step="0.01" oninput="invFormRecalc('${e.id}')"></div></div>
     <div class="form-row"><div class="form-group"><label>Line on Invoice</label><input id="if_label" oninput="this.dataset.touched='1'"><div class="help-text">How this charge reads to the client, e.g. "50% Deposit" or "Final Payment".</div></div></div>
+    <div class="form-row"><div class="form-group"><label>Checks Payable To</label>${payeeSelect('if_payee',defaultPayee(),false)}<div class="help-text">Default is set in Settings &rarr; Invoice Payment.</div></div></div>
     <div class="form-row"><div class="form-group"><label>Message to Client (optional)</label><textarea id="if_msg" placeholder="Prints in a box on the invoice"></textarea></div></div>
     <div class="inv-box" style="font-size:15px;"><div class="row"><strong>This Invoice</strong><strong id="if_preview">$0.00</strong></div><div class="help-text" id="if_after"></div></div>`,
     `<button class="btn btn-secondary" onclick="closeModal()">Cancel</button><button class="btn" onclick="saveInvoice('${e.id}')">Create Invoice</button>`);
@@ -1038,7 +1056,7 @@ function saveInvoice(estId){
   const date=val('if_date')||todayISO();
   const id=uid();
   createDoc('invoices',{id,estimateId:e.id,projectId:e.projectId,number,date,dueDate:val('if_due')||date,type,percent:type==='percent'?pct:null,amount,
-    label:val('if_label').trim()||invTypeLabel(type,pct),message:val('if_msg').trim(),status:'Draft',
+    label:val('if_label').trim()||invTypeLabel(type,pct),message:val('if_msg').trim(),payableTo:val('if_payee')||defaultPayee(),status:'Draft',
     snapshot:{lines:(e.lineItems||[]).map(l=>({desc:l.desc||'',amount:Math.round((Number(l.qty)||0)*(Number(l.rate)||0)*100)/100})),subtotal:estSubtotal(e),discount:Number(e.savings)||0,total:estTotal(e),paidBefore:paidAmount(e)},
     archived:false});
   closeModal();render();viewInvoice(id);
@@ -1059,6 +1077,7 @@ function viewInvoice(id){
       ${invOverdue(i)?`<div class="row" style="color:var(--alert);font-weight:bold;"><span>&#9888; Overdue</span><span>due ${fmtDate(i.dueDate)}</span></div>`:''}
     </div>
     <div class="form-row">${termsPicker('iv',i.date,i.dueDate,locked)}</div>
+    <div class="form-row"><div class="form-group"><label>Checks Payable To</label>${payeeSelect('iv_payee',invPayee(i),locked)}</div></div>
     <div class="form-row"><div class="form-group"><label>Message to Client</label><textarea id="iv_msg" ${locked?'disabled':''}>${escapeHtml(i.message||'')}</textarea></div></div>
     ${INV_OPEN.includes(i.status||'Draft')?`<div id="iv_payForm" class="inv-box" style="display:none;"><div class="form-row"><div class="form-group"><label>Payment Date</label><input type="date" id="iv_payDate" value="${todayISO()}"></div>
       <div class="form-group"><label>Method</label><select id="iv_payMethod"><option>Zelle</option><option>Check</option><option>Cash</option><option>Credit Card</option><option>ACH / Bank Transfer</option><option>Other</option></select></div></div>
@@ -1082,6 +1101,7 @@ function captureInvoiceEdits(id){
   const patch={};
   if(d.value!==(i.dueDate||''))patch.dueDate=d.value;
   if(m.value.trim()!==(i.message||''))patch.message=m.value.trim();
+  const py=document.getElementById('iv_payee');if(py&&py.value!==invPayee(i))patch.payableTo=py.value;
   if(Object.keys(patch).length)patchDoc('invoices',id,patch);
 }
 function saveInvoiceEdits(id){captureInvoiceEdits(id);render();viewInvoice(id);}
@@ -1150,7 +1170,7 @@ function invoiceDocHtml(i){
     </div>
     ${after>0.005&&i.status!=='Void'?`<div style="font-size:11px;color:#444;text-align:right;margin-top:5px;">Remaining contract balance after this invoice: ${fmtMoney(after)}</div>`:''}
   </div>
-  <div style="border:2px solid #1F4E78;border-radius:6px;padding:10px 14px;margin-top:18px;font-size:13px;color:#000;"><strong style="color:#1F4E78;">Payment:</strong> Zelle &mdash; ${escapeHtml(COMPANY.zelle)} &nbsp;&middot;&nbsp; Please include <strong>Invoice #${escapeHtml(i.number)}</strong> in the memo.</div>
+  ${paymentBoxHtml(invPayee(i),i.number)}
   ${i.message?`<div style="border:1px solid #999;border-radius:6px;padding:10px 14px;margin-top:12px;color:#000;"><div style="font-size:10px;font-weight:bold;color:#1F4E78;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px;">Notes</div><div style="font-size:12.5px;white-space:pre-wrap;">${escapeHtml(i.message)}</div></div>`:''}
   <div style="text-align:center;margin-top:24px;font-size:12px;color:#1F4E78;font-weight:bold;">Thank you for your business!</div>
   <div style="text-align:center;margin-top:3px;font-size:10px;color:#444;">${escapeHtml(COMPANY.name)} &middot; ${escapeHtml(COMPANY.address)} &middot; ${escapeHtml(COMPANY.phone)} &middot; ${escapeHtml(COMPANY.email)}</div>
@@ -1250,6 +1270,10 @@ VIEWS.settings=()=>`
     <tr><td><strong>Backend</strong></td><td>${FB?'Firebase LIVE — Firestore is source of truth':'LOCAL MODE — no Firebase config. Data lives in this browser only. Paste your Firebase web config into FIREBASE_CONFIG at the top of the script, deploy to GitHub Pages, and this becomes multi-device with login.'}</td></tr>
     <tr><td><strong>Local backups</strong></td><td>30-day rolling snapshots in this browser + manual JSON backup below.</td></tr>
     </tbody></table>
+  </div>
+  <div class="card"><h2>Invoice Payment</h2>
+    <div class="form-row"><div class="form-group" style="max-width:360px;"><label>Default "Checks Payable To"</label>${payeeSelect('st_payee',defaultPayee(),false)}<div class="help-text">Used for new invoices and estimate printouts. Invoices already created keep their own payee. Switch to Visionary Advancement once the business bank account is open. You can still change it on any single invoice.</div></div></div>
+    <button class="btn" onclick="setDefaultPayee(val('st_payee'));render();alert('Default payee saved.');">Save</button>
   </div>
   <div class="card"><h2>Data Management</h2>
     <p class="help-text">Imports are additive and idempotent — existing records (matched by ID) are never overwritten, and you review a summary before anything is written.</p>
